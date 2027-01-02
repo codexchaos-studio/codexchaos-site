@@ -1,54 +1,58 @@
-// Motion made with GSAP (js/vendor, free standard license): the name assembles itself out of thread crossings,
-// headings rise out of a mask, text and pictures come in as they scroll into view, links flicker when pointed at.
-// Nothing here moves when the visitor asks for reduced motion, and without GSAP the page simply stays still.
-const gsap = window.gsap, CHARS = '+×/\\|·';
-const splits = new Set();
+// Words and pictures in motion (GSAP). Letters fall into chaos and come back as code; without GSAP or with reduced motion everything simply stands still.
+const { gsap, ScrollTrigger, ScrambleTextPlugin, SplitText } = window;
+const live = new Set();                                        // what is playing now, so that a change of language can finish it first
+const play = (e, tween) => { live.add(tween); tween.eventCallback('onComplete', () => { live.delete(tween); e.done?.(); }); return tween; };
+const finish = () => [...live].forEach(t => t.progress(1));
 
-export function settle() {                                     // before the language changes: put split headings back together
-  splits.forEach(s => s.revert()); splits.clear();
-}
+if (gsap && ScrollTrigger && ScrambleTextPlugin && SplitText && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  gsap.registerPlugin(ScrollTrigger, ScrambleTextPlugin, SplitText);
+  document.getElementById('lang').addEventListener('click', finish, true);
 
-export function start() {
-  if (!gsap || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  gsap.registerPlugin(ScrollTrigger, SplitText, ScrambleTextPlugin);
-
-  // 1. The name: every plain letter runs through thread crossings and lands, the Θ and Φ stay still from the start.
-  const letters = [];
-  const title = document.querySelector('.title');
-  const walk = n => n.childNodes.forEach(c => {
-    if (c.nodeType === 3 && c.textContent.trim()) { const s = document.createElement('span'); s.textContent = c.textContent; c.replaceWith(s); letters.push(s); }
-    else if (c.nodeType === 1 && !c.classList.contains('sign')) walk(c);
+  // ---------- the name: each letter keeps its place while it looks for itself
+  const letters = [...document.querySelectorAll('.title .ch')].map(box => {
+    const old = [...box.childNodes].find(n => n.nodeType === 3), g = document.createElement('span'); g.className = 'glyph'; g.textContent = old.data; old.replaceWith(g);
+    return { box, g, text: g.textContent, busy: false };
   });
-  walk(title);
-  document.fonts.ready.then(() => {
-  letters.forEach(s => { s.style.display = 'inline-block'; s.style.width = s.getBoundingClientRect().width + 'px'; });   // fixed width: the name does not jitter
-  gsap.timeline({ delay: .35 }).to(letters, {
-    duration: 1.5, stagger: .12, ease: 'none',
-    scrambleText: { text: '{original}', chars: CHARS, revealDelay: .45, speed: .5 },
-    onComplete() { letters.forEach(s => { s.style.display = s.style.width = ''; }); }
-  }).from('.under p', { opacity: 0, y: 12, duration: .9, ease: 'power2.out' }, '-=.6');
-  });
-
-  // 2. Headings: line by line out of a mask, once, when they come into view.
-  document.querySelectorAll('#works h2, #about h2, #contact h2').forEach(h => {
-    ScrollTrigger.create({ trigger: h, start: 'top 85%', once: true, onEnter() {
-      const s = SplitText.create(h, { type: 'lines', mask: 'lines' }); splits.add(s);
-      gsap.from(s.lines, { yPercent: 110, duration: 1.1, stagger: .12, ease: 'expo.out', onComplete() { s.revert(); splits.delete(s); } });
-    } });
-  });
-
-  // 3. Text and the round pictures: a soft rise, a few at a time, as they enter.
-  const rise = (sel, from) => {
-    gsap.set(sel, from);
-    ScrollTrigger.batch(sel, { start: 'top 90%', once: true, onEnter: els => gsap.to(els, { opacity: 1, y: 0, scale: 1, duration: .9, stagger: .07, ease: 'power3.out', clearProps: 'all' }) });
+  const loosen = (l, duration, delay = 0) => {
+    if (l.busy) return; l.busy = true;
+    gsap.set(l.g, { display: 'inline-block', width: l.g.getBoundingClientRect().width, textAlign: 'center', whiteSpace: 'nowrap' });
+    gsap.to(l.g, { duration, delay, ease: 'none', scrambleText: { text: l.text, chars: 'CODEXHA/|+', speed: .32 }, onComplete() { l.busy = false; l.g.textContent = l.text; gsap.set(l.g, { clearProps: 'all' }); } });
   };
-  rise('#about p, #about h3, #about li, #contact p, #contact #mail, #contact #copy', { opacity: 0, y: 24 });
-  rise('#list li', { opacity: 0, y: 18, scale: .8 });
+  const words = [...document.querySelectorAll('.under .ch')];
+  document.fonts.ready.then(() => {
+    letters.forEach((l, i) => loosen(l, .7 + i * .13));
+    gsap.from(words, { opacity: 0, y: 14, duration: 1, ease: 'power3.out', stagger: .14, delay: .9 });
+    ScrollTrigger.refresh();
+  });
+  letters.forEach(l => l.box.addEventListener('pointerenter', () => loosen(l, .55)));
 
-  // 4. Menu and e-mail: a short flicker of thread crossings when pointed at, and when the address is copied.
-  const flicker = e => { if (!gsap.isTweening(e)) gsap.to(e, { duration: .5, scrambleText: { text: e.textContent, chars: CHARS, speed: .8 } }); };
+  // ---------- headings and texts
+  const tell = (e, delay = 0) => {
+    if ([...live].some(t => t.owner === e)) return;
+    const text = e.textContent; let t;
+    if (e.matches('h2') && text.length < 24) t = play({}, gsap.to(e, { duration: .9, delay, ease: 'none', scrambleText: { text, chars: 'lowerCase', speed: .4, revealDelay: .15 } }));
+    else { const s = SplitText.create(e, { type: 'lines', mask: 'lines' }); t = play({ done: () => s.revert() }, gsap.from(s.lines, { yPercent: 110, duration: .9, delay, ease: 'power3.out', stagger: .09 })); }
+    t.owner = e;
+  };
+  document.querySelectorAll('.step').forEach(step => {         // the text arrives together with its shape, from above and from below
+    const go = () => { tell(step.querySelector('h2')); tell(step.querySelector('p'), .15); };
+    ScrollTrigger.create({ trigger: step, start: () => `top ${innerWidth < 821 ? 62 : 42}%`, end: () => `bottom ${innerWidth < 821 ? 78 : 58}%`, onEnter: go, onEnterBack: go });
+  });
+  ScrollTrigger.create({ trigger: '#worksH', start: 'top 88%', once: true, onEnter: () => tell(document.getElementById('worksH')) });
+
+  // ---------- the round pictures gather on both sides of the map, from the edges inwards
+  document.querySelectorAll('.side').forEach(side => {
+    const from = side.id === 'west' ? -1 : 1;
+    gsap.from(side.children, { opacity: 0, scale: .55, x: 46 * from, duration: .9, ease: 'power3.out', clearProps: 'all', stagger: { amount: .7, from: from < 0 ? 'start' : 'end' }, scrollTrigger: { trigger: side, start: 'top 80%', once: true } });
+  });
+  document.querySelectorAll('#about h2, #about p, #about h3, #about li').forEach(e => ScrollTrigger.create({ trigger: e, start: 'top 94%', once: true, onEnter: () => tell(e) }));
+
+  // ---------- contact: the question and the words the same way, then the address and the button rise
+  document.querySelectorAll('#contact h2, #contact p').forEach(e => ScrollTrigger.create({ trigger: e, start: 'top 94%', once: true, onEnter: () => tell(e) }));
+  gsap.from('#mail, #copy', { opacity: 0, y: 24, duration: .9, ease: 'power3.out', stagger: .1, clearProps: 'all', scrollTrigger: { trigger: '#mail', start: 'top 94%', once: true } });
+
+  // ---------- menu and e-mail: a short flicker of thread crossings when pointed at, and when the address is copied
+  const flicker = e => { if (!gsap.isTweening(e)) gsap.to(e, { duration: .5, scrambleText: { text: e.textContent, chars: '+×/\\|·', speed: .8 } }); };
   document.querySelectorAll('nav a, #mail').forEach(e => e.addEventListener('pointerenter', () => flicker(e)));
-  document.querySelector('#copy').addEventListener('click', () => flicker(document.querySelector('#mail')));
-
-  addEventListener('load', () => ScrollTrigger.refresh());     // pictures and fonts change where things are
+  document.getElementById('copy').addEventListener('click', () => flicker(document.getElementById('mail')));
 }
