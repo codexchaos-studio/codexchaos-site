@@ -34,7 +34,7 @@ if (gsap && ScrollTrigger && ScrambleTextPlugin && SplitText && !matchMedia('(pr
     else { const s = SplitText.create(e, { type: 'lines', mask: 'lines' }); t = play({ done: () => s.revert() }, gsap.from(s.lines, { yPercent: 110, duration: .9, delay, ease: 'power3.out', stagger: .09 })); }
     t.owner = e;
   };
-  document.querySelectorAll('.step').forEach(step => {         // the text arrives together with its shape, from above and from below
+  document.querySelectorAll('.step').forEach(step => { if (!step.querySelector('h2')) return;   // the text arrives together with its shape, from above and from below
     const go = () => { tell(step.querySelector('h2')); tell(step.querySelector('p'), .15); };
     ScrollTrigger.create({ trigger: step, start: () => `top ${innerWidth < 821 ? 62 : 42}%`, end: () => `bottom ${innerWidth < 821 ? 78 : 58}%`, onEnter: go, onEnterBack: go });
   });
@@ -46,13 +46,4 @@ if (gsap && ScrollTrigger && ScrambleTextPlugin && SplitText && !matchMedia('(pr
     gsap.from(side.children, { opacity: 0, scale: .55, x: 46 * from, duration: .9, ease: 'power3.out', clearProps: 'all', stagger: { amount: .7, from: from < 0 ? 'start' : 'end' }, scrollTrigger: { trigger: side, start: 'top 80%', once: true } });
   });
   document.querySelectorAll('#about h2, #about p, #about h3, #about li').forEach(e => ScrollTrigger.create({ trigger: e, start: 'top 94%', once: true, onEnter: () => tell(e) }));
-
-  // ---------- contact: the question and the words the same way, then the address and the button rise
-  document.querySelectorAll('#contact h2, #contact p').forEach(e => ScrollTrigger.create({ trigger: e, start: 'top 94%', once: true, onEnter: () => tell(e) }));
-  gsap.from('#mail, #copy', { opacity: 0, y: 24, duration: .9, ease: 'power3.out', stagger: .1, clearProps: 'all', scrollTrigger: { trigger: '#mail', start: 'top 94%', once: true } });
-
-  // ---------- menu and e-mail: a short flicker of thread crossings when pointed at, and when the address is copied
-  const flicker = e => { if (!gsap.isTweening(e)) gsap.to(e, { duration: .5, scrambleText: { text: e.textContent, chars: '+×/\\|·', speed: .8 } }); };
-  document.querySelectorAll('nav a, #mail').forEach(e => e.addEventListener('pointerenter', () => flicker(e)));
-  document.getElementById('copy').addEventListener('click', () => flicker(document.getElementById('mail')));
 }
