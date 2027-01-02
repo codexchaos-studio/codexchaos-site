@@ -1,4 +1,4 @@
-import { WORKS, PLACES, T } from './content.js?v=16';
+import { WORKS, PLACES, T } from './content.js?v=20';
 const $ = s => document.querySelector(s), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 let lang = 'en'; try { lang = localStorage.getItem('lang') === 'pl' ? 'pl' : 'en'; } catch {}
@@ -6,11 +6,12 @@ const thumb = p => Object.assign(el('img'), { src: `photos/${p.f}-s.webp`, alt: 
 let level = 'world', stage = null, open = -1;
 
 // ---------- the list (one round picture per place) and the points on the map
-const list = $('#list'), labels = $('#labels'), marks = [], shadow = $('#shade');
-for (const [id, place] of Object.entries(PLACES)) {
+const places = Object.entries(PLACES), half = Math.ceil(places.length / 2), west = places.map(([, p]) => p).sort((a, b) => a.at[0] - b.at[0]).slice(0, half);   // the western half stands left of the map, the eastern half right
+const labels = $('#labels'), marks = [], shadow = $('#shade');
+for (const [id, place] of places.sort(([, a], [, b]) => b.at[1] - a.at[1])) {   // from north to south
   const mine = WORKS.map((w, i) => [w, i]).filter(([w]) => w.p === id), lead = mine.find(([w]) => w.photos[0])[0];
   const b = el('button', 'row'), li = el('li'); b.append(thumb(lead.photos[0]), el('span', 'name'));
-  b.onclick = () => show(mine[0][1]); hover(b, id); place.row = b; li.append(b); list.append(li);
+  b.onclick = () => show(mine[0][1]); hover(b, id); place.row = b; li.append(b); $(west.includes(place) ? '#west' : '#east').append(li);
   const m = el('button', 'mark'); m.onclick = e => touch ? tap(e) : show(mine[0][1]); m.tabIndex = -1;
   labels.append(m);
   marks.push({ e: m, id, at: place.at, level: place.pl_ ? 'poland' : 'world', place });
@@ -22,13 +23,13 @@ const home = id => PLACES[id].pl_ ? 'poland' : 'world';
 function hover(b, id) {
   const on = () => { if (!quiet) near(id); };
   b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') on(); }); b.addEventListener('focus', on);
-  b.addEventListener('pointerleave', () => away(180)); b.addEventListener('blur', () => away(180));
+  b.addEventListener('pointerleave', () => away(700)); b.addEventListener('blur', () => away(180));
 }
 function go(l) { level = l; stage?.look(l); back.hidden = l === 'world'; }
 
 // Pointing at a place brings the map closer, pointing away sends it back to the whole world.
 const touch = matchMedia('(hover: none)').matches;
-let quiet = false, leaving = 0, settled = 0, wait = 0, wish = null, target = '', last = [0, 0];
+let quiet = false, leaving = 0, settled = 0, wait = 0, tidy = 0, wish = null, target = '', last = [0, 0];
 const map = $('#map'), works = $('#works');
 function stay() { clearTimeout(leaving); leaving = 0; }
 function away(ms) { if (!leaving && open < 0) leaving = setTimeout(() => { leaving = 0; target = ''; stage?.light(''); fold(); go('world'); }, ms); }
@@ -38,13 +39,13 @@ function near(id, pin) {
   if (level !== home(id) || !target) settled = performance.now() + 700;
   target = id; level = home(id); back.hidden = true; stage?.light(id); stage?.near(id, pin);
 }
-// Pointing at a point on the map: the pictures of its works fly down from the list and settle in rings around it.
+// Pointing at a point on the map: the pictures of its works fly up from the list and settle in rings around it.
 let swarm = null;
-function seats(n, [x, y], size) {                              // places around the point that stay inside the map
-  const b = map.getBoundingClientRect(), half = size / 2 + 3, top = Math.max(0, 64 - b.top), low = Math.min(b.height + 16, innerHeight - b.top);
+function seats(n, [x, y], size, turn) {                              // places around the point that stay inside the map
+  const b = map.getBoundingClientRect(), half = size / 2 + 3, top = Math.max(0, 64 - b.top), low = Math.min(b.height + 10, innerHeight - b.top);
   const fits = ([u, v]) => x + u > half && x + u < b.width - half && y + v > top + half && y + v < low - half, got = [];
   for (let r = size * .95 + 26; got.length < n && r < 900; r += size + 8) {
-    const room = Math.floor(Math.PI * 2 * r / (size + 8)), ring = k => Array.from({ length: k }, (_, i) => { const a = i / k * Math.PI * 2 - Math.PI / 2; return [Math.cos(a) * r, Math.sin(a) * r]; });
+    const room = Math.floor(Math.PI * 2 * r / (size + 8)), ring = k => Array.from({ length: k }, (_, i) => { const a = i / k * Math.PI * 2 + (turn ? 1 : -1) * Math.PI / 2; return [Math.cos(a) * r, Math.sin(a) * r]; });
     const left = n - got.length, even = ring(Math.min(left, room));
     if (even.every(fits)) { got.push(...even); continue; }
     const free = ring(room * 2).filter(fits), apart = [];        // near an edge: only the part of the ring that fits
@@ -55,9 +56,9 @@ function seats(n, [x, y], size) {                              // places around 
 }
 function gather(id, pin) {
   if (swarm?.id === id) return; fold();
-  const mine = WORKS.map((w, i) => [w, i]).filter(([w]) => w.p === id), size = innerWidth < 821 ? 46 : mine.length > 8 ? 50 : 62;
+  const mine = WORKS.map((w, i) => [w, i]).filter(([w]) => w.p === id), size = innerWidth < 821 ? 46 : mine.length > 8 ? 44 : 62;
   const box = el('div', 'swarm'), row = PLACES[id].row, r = row.firstChild.getBoundingClientRect(), b = map.getBoundingClientRect();
-  const from = `translate(${r.left + r.width / 2 - b.left - pin[0]}px,${r.top + r.height / 2 - b.top - pin[1]}px) scale(${r.width / size})`, spots = seats(mine.length, pin, size);
+  const from = `translate(${r.left + r.width / 2 - b.left - pin[0]}px,${r.top + r.height / 2 - b.top - pin[1]}px) scale(${r.width / size})`, spots = seats(mine.length, pin, size, pin[1] < map.clientHeight * .62 && Math.abs(PLACES[id].at[0] - 18.65) < 2);   // right under the Phi the first picture goes below the point
   box.style.setProperty('--size', size + 'px'); box.style.transform = `translate(${pin[0]}px,${pin[1]}px)`;
   const pics = mine.map(([w, i], k) => {
     const f = el('button', 'fly'); f.append(w.photos[0] ? thumb(w.photos[0]) : el('span', 'none', w[lang].name)); f.tabIndex = -1; f.setAttribute('aria-label', w[lang].name);
@@ -92,11 +93,14 @@ map.addEventListener('pointermove', e => {
   }, 120); }
   if (hit) return stay();
   if (!target) return;
-  if (swarm && dist(marks.find(m => m.id === swarm.id)) < swarm.reach) return stay();
-  const close = target === 'poland' ? marks.filter(m => m.level === 'poland') : marks.filter(m => m.id === target);
-  if (close.some(m => dist(m) < (target === 'poland' ? 110 : 45))) stay(); else away(target === 'poland' ? 450 : 200);
+  // the map stays close while the pointer travels over it, so another place can be reached; only its rim sends it back to the world
+  const rim = x < 60 || x > b.width - 60 || y < 20 || y > b.height - 24;
+  if (rim && dist(shown[0] ?? {}) > 45) away(400); else stay();
+  const left = swarm && home(swarm.id) === 'poland' && dist(marks.find(m => m.id === swarm.id)) > swarm.reach;
+  if (!left) { clearTimeout(tidy); tidy = 0; }                 // in Poland the pictures go back up, so they don't cover the other towns
+  else if (!tidy) tidy = setTimeout(() => { tidy = 0; if (!swarm) return; fold(); target = 'poland'; stage?.light(''); }, 300);
 });
-map.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { clearTimeout(wait); wish = null; away(180); } });
+map.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { clearTimeout(wait); wish = null; away(700); } });
 
 // ---------- language
 function speak(l) {
@@ -169,20 +173,23 @@ $('#copy').onclick = async e => {
 
 speak(lang); go('world');
 try {
-  const { start } = await import('./threads.js?v=20');
-  stage = start({ canvas: $('#stage'), phiSlot: $('#phi'), mapSlot: map, works, about: $('#about') });
+  const { start } = await import('./threads.js?v=27');
+  stage = start({ canvas: $('#stage'), phiSlot: $('#phi'), mapSlot: map, works, about: $('#about'), story: $('#story') });
   requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add('webgl')));   // after the first picture is drawn
   stage.onFrame = ({ ready, zoom, shade, project }) => {
     works.classList.toggle('zoomed', zoom > 1.3);
     labels.style.opacity = open > -1 ? 0 : ready; labels.inert = ready < .6 || open > -1;
-    shadow.style.transform = `translate(${shade[0]}px,${shade[1]}px)`;
+    shadow.style.transform = `translate(${shade[0]}px,${shade[1]}px)`; shadow.style.visibility = shade[2] > 0 ? '' : 'hidden';
     if (swarm && ready < .5) { fold(); target = ''; stage.light(''); go('world'); }
     if (ready > .01) for (const m of marks) {
       let on = m.level === level || (level === 'poland' && !!m.id);   // in the view of Poland the lines abroad end at their points too
-      if (on) { const [x, y] = m.xy = project(m.at); on = x > -70 && y > 24 && x < map.clientWidth + 70 && y < map.clientHeight + 40; m.e.style.transform = `translate(${x}px,${y}px)`; }
+      if (on) { const [x, y] = m.xy = project(m.at); on = x > -70 && y > 24 && x < map.clientWidth + 70 && y < map.clientHeight - 10; m.e.style.transform = `translate(${x}px,${y}px)`; }
       m.e.classList.toggle('on', on); const hot = on && !!m.id && m.id === target; m.e.classList.toggle('hot', hot); m.place?.row.classList.toggle('hot', hot);
     }
     const m = swarm && marks.find(x => x.id === swarm.id); if (m?.xy) swarm.box.style.transform = `translate(${m.xy[0]}px,${m.xy[1]}px)`;
   };
 } catch (err) { document.documentElement.classList.add('no3d'); console.warn('3D view unavailable, showing the list only', err); }
 route();
+
+// ---------- the name and the line under it breathe: a soft wave of weight and light runs through the letters
+document.querySelectorAll('.hold .ch').forEach((c, i) => c.style.setProperty('--i', i));
